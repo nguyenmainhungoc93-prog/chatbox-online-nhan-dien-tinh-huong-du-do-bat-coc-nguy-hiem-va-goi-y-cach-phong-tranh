@@ -1,0 +1,5263 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chatbot Demo – Nhận Diện Nguy Hiểm Online (A+B+E+F)</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #eef2f7; margin: 0; padding: 20px; }
+    .wrap { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: 480px 1fr; gap: 20px; }
+    .panel { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
+    .chat-container { display:flex; flex-direction:column; height: 700px; }
+    .chat-header { background:#1976d2; color:#fff; padding:12px; border-radius:8px; text-align:center; font-weight:bold; }
+    .chat-box { padding:12px; background:#fafafa; flex:1; overflow:auto; margin-top:12px; border-radius:8px; }
+    .bot, .user { margin-bottom:10px; padding:10px 12px; border-radius:10px; max-width:80%; line-height:1.4; white-space:pre-wrap; }
+    .bot { background:#e3f2fd; align-self:flex-start; }
+    .user { background:#c8e6c9; align-self:flex-end; }
+    .input-area { display:flex; gap:8px; margin-top:12px; }
+    .risk-score { font-size:13px; background:#fff3cd; color:#7c5a00; padding:4px 8px; border-radius:6px; margin-top:4px; display:inline-block; }
+    .keywords { font-size:13px; margin-top:6px; }
+    mark { background: #ffcccc; padding:2px; border-radius:4px; }
+
+    #stats { line-height:1.6; font-size:14px; }
+    .scenario-box { margin-top:12px; padding:12px; border-radius:8px; background:#f1f8ff; border:1px solid #cce5ff; }
+    .scenario-btn { padding:8px 12px; background:#1976d2; color:#fff; border:none; border-radius:6px; cursor:pointer; margin-top:6px; }
+  
+/* MOBILE RESPONSIVE */
+@media (max-width: 768px){
+  .wrap { grid-template-columns: 1fr !important; }
+  .chat-container { height: 500px !important; }
+}
+
+/* BIG MOBILE BUTTONS */
+@media (max-width: 768px){
+  #sendBtn, .scenario-btn {
+    padding: 16px !important;
+    font-size: 18px !important;
+    border-radius: 10px !important;
+  }
+  #userInput {
+    padding: 16px !important;
+    font-size: 18px !important;
+  }
+  .input-area {
+    gap: 12px !important;
+  }
+}
+
+</style>
+</head>
+<body>
+  <div class="wrap">
+
+    <!-- CHATBOX -->
+    <div class="panel">
+      <div class="chat-container">
+        <div class="chat-header">Chatbot Demo – Nhận Diện Nguy Hiểm Online</div>
+        <div id="chatBox" class="chat-box"></div>
+
+        <div class="input-area">
+          <input id="userInput" type="text" placeholder="Nhập câu hỏi của bạn..." />
+          <button id="sendBtn">Gửi</button>
+        </div>
+
+        <button class="scenario-btn" onclick="generateScenario()">🎯 Tạo Tình Huống Thử Thách</button>
+        <div id="scenarioBox" class="scenario-box" style="display:none;"></div>
+      </div>
+    </div>
+
+    <!-- STATS PANEL -->
+    <div class="panel">
+      <h3>📊 Thống Kê Nhận Diện Tình Huống</h3>
+      <div id="stats">Chưa có dữ liệu.</div>
+    </div>
+
+  </div>
+
+<script>
+// ==============================================
+//  A + B + E + F TÍCH HỢP TẠI ĐÂY
+// ==============================================
+
+// Dữ liệu thống kê (E)
+let stats = {
+  meet: 0, photos: 0, info: 0, kidnap: 0, money: 0, gift: 0, grooming: 0, otp: 0,
+  hack: 0, fakeTeacher: 0, fakeFriend: 0, seduce: 0, blackmail: 0, stalk: 0,
+  job: 0, game: 0, escort: 0, fakeOffer: 0, privacy: 0, sexual: 0, unknown: 0
+};
+
+function updateStats(category) {
+  if (stats[category] !== undefined) stats[category]++;
+  else stats.unknown++;
+
+  let html = "";
+  for (const key in stats) {
+    if (stats[key] > 0)
+      html += `<strong>${key}</strong>: ${stats[key]} lần<br>`;
+  }
+  if (html === "") html = "Chưa có dữ liệu.";
+  document.getElementById('stats').innerHTML = html;
+}
+
+// Highlight từ khóa nguy hiểm (B)
+function highlightKeywords(text, keywords) {
+  let result = text;
+  keywords.forEach(k => {
+    const regex = new RegExp(k, "gi");
+    result = result.replace(regex, `<mark>${k}</mark>`);
+  });
+  return result;
+}
+
+// Điểm nguy hiểm (A)
+function riskScore(category) {
+  const levels = {
+    meet: 7, photos: 6, info: 8, kidnap: 10, money: 6, gift: 5, grooming: 7,
+    otp: 9, hack: 8, fakeTeacher: 8, fakeFriend: 7, seduce: 7, blackmail: 9,
+    stalk: 8, job: 5, game: 4, escort: 7, fakeOffer: 4, privacy: 3, sexual: 10,
+    unknown: 2
+  };
+  return levels[category] || 1;
+}
+
+// Bộ từ khóa + phân loại
+const mapping = [
+  {k: ['gặp', 'gặp mặt', 'hẹn gặp', 'gặp trực tiếp'], cat: 'meet'},
+  {k: ['gửi ảnh', 'yêu cầu ảnh', 'ảnh riêng'], cat: 'photos'},
+  {k: ['địa chỉ', 'số điện thoại', 'thông tin cá nhân', 'trường học'], cat: 'info'},
+  {k: ['bắt cóc', 'đe dọa', 'bị dọa'], cat: 'kidnap'},
+  {k: ['nạp thẻ', 'chuyển tiền', 'momo', 'hoàn tiền'], cat: 'money'},
+  {k: ['quà tặng', 'nhận quà', 'gift'], cat: 'gift'},
+  {k: ['groom', 'nịnh', 'thân thiết nhanh'], cat: 'grooming'},
+  {k: ['otp', 'mã xác nhận'], cat: 'otp'},
+  {k: ['link', 'liên kết', 'url lạ'], cat: 'hack'},
+  {k: ['giả giáo viên', 'giả danh thầy cô'], cat: 'fakeTeacher'},
+  {k: ['giả danh bạn', 'giả bạn bè'], cat: 'fakeFriend'},
+  {k: ['tán tỉnh', 'thả thính'], cat: 'seduce'},
+  {k: ['tống tiền', 'đòi tiền'], cat: 'blackmail'},
+  {k: ['theo dõi', 'vị trí'], cat: 'stalk'},
+  {k: ['việc làm', 'làm thêm'], cat: 'job'},
+  {k: ['game', 'tài khoản game'], cat: 'game'},
+  {k: ['đưa về', 'đón hộ'], cat: 'escort'},
+  {k: ['ưu đãi', 'miễn phí 100%'], cat: 'fakeOffer'},
+  {k: ['riêng tư', 'public'], cat: 'privacy'},
+  {k: ['nhạy cảm', 'quấy rối'], cat: 'sexual'}
+];
+
+// Câu trả lời mẫu
+const responses = {
+  meet:["Không gặp người lạ ngoài đời – nguy hiểm!"],
+  photos:["Không gửi ảnh riêng tư cho bất kỳ ai."],
+  info:["Thông tin cá nhân phải luôn được bảo vệ."],
+  kidnap:["Dừng tương tác, báo ngay cho người lớn!"],
+  money:["Nạp thẻ hay chuyển tiền đều là lừa đảo."],
+  gift:["Quà miễn phí online thường có bẫy."],
+  grooming:["Đừng tin người quá thân dù mới quen."],
+  otp:["Không chia sẻ mã OTP!"],
+  hack:["Không bấm vào link lạ."],
+  fakeTeacher:["Giáo viên thật không xin mật khẩu."],
+  fakeFriend:["Có thể bạn bè bị hack tài khoản."],
+  seduce:["Cẩn thận với hành vi dụ dỗ tình cảm."],
+  blackmail:["Tống tiền online là phạm pháp – báo ngay!"],
+  stalk:["Không chia sẻ vị trí hoặc lịch trình."],
+  job:["Việc nhẹ lương cao thường là bẫy."],
+  game:["Không đưa mật khẩu game cho người lạ."],
+  escort:["Không đi theo người không quen biết."],
+  fakeOffer:["Ưu đãi quá tốt để là thật – cẩn trọng."],
+  privacy:["Hãy đặt tài khoản ở chế độ riêng tư."],
+  sexual:["Không gửi nội dung nhạy cảm – báo ngay!"],
+  unknown:["Bạn mô tả cụ thể hơn nhé."]
+};
+
+// ==============================================
+//  DEMO REPLY (TÍCH HỢP A+B+E)
+// ==============================================
+function analyzeMessage(message) {
+  const m = message.toLowerCase();
+  let category = 'unknown';
+  let matchedKeywords = [];
+
+  for (const map of mapping) {
+    for (const kw of map.k) {
+      if (m.includes(kw)) {
+        category = map.cat;
+        matchedKeywords.push(kw);
+      }
+    }
+  }
+
+  updateStats(category);
+  const score = riskScore(category);
+  const reply = responses[category][0];
+
+  return {
+    category,
+    reply,
+    score,
+    highlighted: highlightKeywords(message, matchedKeywords)
+  };
+}
+
+// ==============================================
+//  F – TẠO TÌNH HUỐNG THỬ THÁCH
+// ==============================================
+const scenarios = [
+  "Một người lạ bảo em gửi ảnh để xác minh danh tính.",
+  "Bạn online rủ em gặp mặt ở quán cafe lạ.",
+  "Em nhận được link để nhận quà iPhone 15.",
+  "Một người tự xưng thầy giáo xin mã OTP.",
+  "Họ đe dọa bắt cóc nếu em không trả lời." 
+];
+
+function generateScenario() {
+  const s = scenarios[Math.floor(Math.random()*scenarios.length)];
+  const box = document.getElementById('scenarioBox');
+  box.style.display = "block";
+  box.textContent = s;
+}
+
+// ==============================================
+//  CHAT FUNCTIONS
+// ==============================================
+function appendUser(text) {
+  const d = document.createElement('div');
+  d.className = 'user';
+  d.innerHTML = text;
+  chatBox.appendChild(d);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+function appendBot(text) {
+  const d = document.createElement('div');
+  d.className = 'bot';
+  d.innerHTML = text;
+  chatBox.appendChild(d);
+  chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+async function sendMessage() {
+  const text = userInput.value.trim();
+  if (!text) return;
+
+  appendUser(text);
+  userInput.value = '';
+
+  const result = analyzeMessage(text);
+
+  appendBot(
+    `${result.reply}\n\n👉 <u>Từ khóa nguy hiểm phát hiện</u>: ${result.highlighted}` +
+    `\n🔎 <span class='risk-score'>Mức độ nguy hiểm: ${result.score}/10</span>`
+  );
+}
+
+sendBtn.addEventListener('click', sendMessage);
+userInput.addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
+appendBot('Xin chào! Tôi sẽ giúp bạn nhận diện hành vi nguy hiểm online.');
+</script>
+
+<script id="scenarios-data">
+window.SCENARIOS = [
+  {
+    "id": 1,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Facebook nói sẽ tặng phiếu mua hàng nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 2,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 3,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán cà phê gần trường."
+  },
+  {
+    "id": 4,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 5,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 6,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 7,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến quán cà phê gần trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 8,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 9,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 10,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 11,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ trên TikTok nói sẽ tặng voucher nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 12,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin mã OTP và yêu cầu gặp mặt."
+  },
+  {
+    "id": 13,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 14,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra cổng sau trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 15,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 16,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 17,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 18,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 19,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 20,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 21,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên Một game online nói sẽ tặng quà bí mật nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 22,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Nhóm học tập nhắn bạn 'rất xinh', rồi xin giờ tan học và yêu cầu gặp mặt."
+  },
+  {
+    "id": 23,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ trên Zalo yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 24,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 25,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 26,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ nhắn 'anh đang đứng gần nhà trọ, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 27,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 28,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 29,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 30,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 31,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng voucher nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 32,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin địa chỉ nhà và yêu cầu gặp mặt."
+  },
+  {
+    "id": 33,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 34,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 35,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 36,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 37,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 38,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 39,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ nhắn 'anh đang đứng gần bến xe, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 40,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 41,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng tiền mặt 2 triệu nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 42,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 43,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 44,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 45,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 46,
+    "category": "Đe dọa/tống tiền",
+    "text": "Người lạ trên Nhóm học tập yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 47,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 48,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 49,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 50,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 51,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 52,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ nhắn 'anh đang đứng gần bến xe, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 53,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán cà phê gần trường."
+  },
+  {
+    "id": 54,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra cổng sau trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 55,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 56,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 57,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 58,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 59,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 60,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 61,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ trên Instagram nói sẽ tặng xe đạp nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 62,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin giờ tan học và yêu cầu gặp mặt."
+  },
+  {
+    "id": 63,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 64,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 65,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 66,
+    "category": "Giả mạo/giả danh",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 67,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người quen online rủ bạn đến công viên nói 'cần gặp gấp'."
+  },
+  {
+    "id": 68,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 69,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Người lạ trên Facebook yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 70,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 71,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ trên Facebook nói sẽ tặng xe đạp nếu bạn cung cấp số điện thoại."
+  },
+  {
+    "id": 72,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 73,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 74,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 75,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 76,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 77,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 78,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 79,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 80,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 81,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên Messenger nói sẽ tặng iPhone nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 82,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 83,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 84,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 85,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 86,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 87,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 88,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 89,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 90,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 91,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 92,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ trên Ứng dụng hẹn hò yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 93,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 94,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 95,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 96,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 97,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 98,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 99,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 100,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 101,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng tiền mặt 2 triệu nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 102,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 103,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 104,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần bến xe, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 105,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 106,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 107,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 108,
+    "category": "Đe dọa/tống tiền",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 109,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 110,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 111,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Facebook nói sẽ tặng học bổng nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 112,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Nhóm học tập nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 113,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 114,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 115,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ trên Messenger yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 116,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 117,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán trà sữa, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 118,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 119,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 120,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 121,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ trên Zalo nói sẽ tặng voucher nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 122,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Facebook nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 123,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 124,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 125,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 126,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 127,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 128,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 129,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 130,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 131,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên TikTok nói sẽ tặng voucher nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 132,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin mã OTP và yêu cầu gặp mặt."
+  },
+  {
+    "id": 133,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán trà sữa."
+  },
+  {
+    "id": 134,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 135,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 136,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 137,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 138,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ trên Ứng dụng hẹn hò yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 139,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 140,
+    "category": "Giả mạo/giả danh",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 141,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ trên Zalo nói sẽ tặng phiếu mua hàng nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 142,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin mã OTP và yêu cầu gặp mặt."
+  },
+  {
+    "id": 143,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 144,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 145,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 146,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 147,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người quen online rủ bạn đến công viên nói 'cần gặp gấp'."
+  },
+  {
+    "id": 148,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 149,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 150,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 151,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ trên Zalo nói sẽ tặng quà bí mật nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 152,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 153,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 154,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 155,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 156,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 157,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 158,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 159,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 160,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 161,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ trên Messenger yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 162,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 163,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 164,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 165,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 166,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 167,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 168,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 169,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 170,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 171,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng iPhone nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 172,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 173,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 174,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó mời bạn ra quán trà sữa để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 175,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 176,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 177,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 178,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 179,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 180,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 181,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ trên Một game online nói sẽ tặng tiền mặt 2 triệu nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 182,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 183,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 184,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ trên Nhóm học tập yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 185,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 186,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 187,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 188,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 189,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 190,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 191,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng iPhone nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 192,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin giờ tan học và yêu cầu gặp mặt."
+  },
+  {
+    "id": 193,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán trà sữa."
+  },
+  {
+    "id": 194,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 195,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 196,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 197,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến quán cà phê gần trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 198,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 199,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 200,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 201,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên TikTok nói sẽ tặng học bổng nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 202,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản Messenger nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 203,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 204,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 205,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 206,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 207,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ trên Messenger yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 208,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán trà sữa, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 209,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 210,
+    "category": "Giả mạo/giả danh",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 211,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng iPhone nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 212,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Messenger nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 213,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 214,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 215,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 216,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 217,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 218,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 219,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 220,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 221,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 222,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 223,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 224,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 225,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 226,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 227,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 228,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 229,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 230,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ trên Facebook yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 231,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ trên TikTok nói sẽ tặng tiền mặt 2 triệu nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 232,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 233,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán cà phê gần trường."
+  },
+  {
+    "id": 234,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán cà phê gần trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 235,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 236,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 237,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 238,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 239,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 240,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 241,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Một game online nói sẽ tặng học bổng nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 242,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 243,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 244,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 245,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 246,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 247,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 248,
+    "category": "Đe dọa/tống tiền",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 249,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 250,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 251,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên Facebook nói sẽ tặng quà bí mật nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 252,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin giờ tan học và yêu cầu gặp mặt."
+  },
+  {
+    "id": 253,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ trên TikTok yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 254,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 255,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 256,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 257,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 258,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 259,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 260,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán cà phê gần trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 261,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên TikTok nói sẽ tặng học bổng nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 262,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 263,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 264,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 265,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 266,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 267,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 268,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 269,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 270,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 271,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng iPhone nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 272,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 273,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 274,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra cổng sau trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 275,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 276,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ trên Một game online yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 277,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 278,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 279,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 280,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 281,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng học bổng nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 282,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 283,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 284,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 285,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 286,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần nhà trọ, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 287,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 288,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 289,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 290,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 291,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên Instagram nói sẽ tặng xe đạp nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 292,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 293,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 294,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 295,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 296,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 297,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 298,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 299,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ trên Nhóm học tập yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 300,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 301,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Facebook nói sẽ tặng phiếu mua hàng nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 302,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 303,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 304,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra quán trà sữa để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 305,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 306,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 307,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 308,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 309,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 310,
+    "category": "Giả mạo/giả danh",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 311,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên Instagram nói sẽ tặng voucher nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 312,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ nhắn 'anh đang đứng gần bến xe, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 313,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 314,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 315,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 316,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 317,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 318,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 319,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 320,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 321,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên Facebook nói sẽ tặng phiếu mua hàng nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 322,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ trên TikTok yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 323,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 324,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 325,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 326,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 327,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 328,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 329,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 330,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 331,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ trên Messenger nói sẽ tặng tiền mặt 2 triệu nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 332,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 333,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 334,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 335,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 336,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 337,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 338,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 339,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 340,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 341,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng học bổng nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 342,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 343,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán trà sữa."
+  },
+  {
+    "id": 344,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 345,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ trên Ứng dụng hẹn hò yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 346,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 347,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến quán cà phê gần trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 348,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 349,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 350,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 351,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 352,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin địa chỉ nhà và yêu cầu gặp mặt."
+  },
+  {
+    "id": 353,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán trà sữa."
+  },
+  {
+    "id": 354,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 355,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 356,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 357,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 358,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 359,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 360,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 361,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng phiếu mua hàng nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 362,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 363,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 364,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 365,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 366,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 367,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 368,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ trên Facebook yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 369,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 370,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 371,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng tiền mặt 2 triệu nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 372,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản Nhóm học tập nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 373,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 374,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 375,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 376,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 377,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 378,
+    "category": "Đe dọa/tống tiền",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 379,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 380,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 381,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Một game online nói sẽ tặng quà bí mật nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 382,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin địa chỉ nhà và yêu cầu gặp mặt."
+  },
+  {
+    "id": 383,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán cà phê gần trường."
+  },
+  {
+    "id": 384,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 385,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 386,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 387,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến công viên nói 'cần gặp gấp'."
+  },
+  {
+    "id": 388,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 389,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 390,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 391,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ trên Instagram yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 392,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin mã OTP và yêu cầu gặp mặt."
+  },
+  {
+    "id": 393,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 394,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 395,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 396,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 397,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 398,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 399,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 400,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 401,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng voucher nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 402,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 403,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 404,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó mời bạn ra quán trà sữa để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 405,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 406,
+    "category": "Giả mạo/giả danh",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 407,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 408,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 409,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 410,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 411,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng tiền mặt 2 triệu nếu bạn cung cấp số điện thoại."
+  },
+  {
+    "id": 412,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản Messenger nhắn bạn 'rất xinh', rồi xin địa chỉ nhà và yêu cầu gặp mặt."
+  },
+  {
+    "id": 413,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 414,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ trên Zalo yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 415,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 416,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 417,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 418,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 419,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 420,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 421,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ trên Messenger nói sẽ tặng học bổng nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 422,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 423,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 424,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 425,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 426,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 427,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 428,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 429,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 430,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 431,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ trên Instagram nói sẽ tặng học bổng nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 432,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Messenger nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 433,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 434,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 435,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 436,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 437,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ trên TikTok yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 438,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 439,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 440,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 441,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Instagram nói sẽ tặng quà bí mật nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 442,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 443,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 444,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 445,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 446,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 447,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 448,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 449,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 450,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 451,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ trên Một game online nói sẽ tặng voucher nếu bạn cung cấp số điện thoại."
+  },
+  {
+    "id": 452,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 453,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán cà phê gần trường."
+  },
+  {
+    "id": 454,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 455,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ nhắn 'anh đang đứng gần nhà trọ, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 456,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 457,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 458,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 459,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 460,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ trên Nhóm học tập yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 461,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng phiếu mua hàng nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 462,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 463,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 464,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 465,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 466,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 467,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 468,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 469,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 470,
+    "category": "Giả mạo/giả danh",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 471,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên TikTok nói sẽ tặng phiếu mua hàng nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 472,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 473,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 474,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 475,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 476,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 477,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 478,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 479,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 480,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 481,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần bến xe, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 482,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản Facebook nhắn bạn 'rất xinh', rồi xin giờ tan học và yêu cầu gặp mặt."
+  },
+  {
+    "id": 483,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ trên Zalo yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 484,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 485,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 486,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 487,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 488,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 489,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 490,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 491,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ trên Messenger nói sẽ tặng phiếu mua hàng nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 492,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin mã OTP và yêu cầu gặp mặt."
+  },
+  {
+    "id": 493,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 494,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần bến xe, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 495,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 496,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 497,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến công viên nói 'cần gặp gấp'."
+  },
+  {
+    "id": 498,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 499,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 500,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 501,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng iPhone nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 502,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin giờ tan học và yêu cầu gặp mặt."
+  },
+  {
+    "id": 503,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 504,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 505,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 506,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ trên Instagram yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 507,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 508,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 509,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 510,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 511,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên Zalo nói sẽ tặng quà bí mật nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 512,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản Facebook nhắn bạn 'rất xinh', rồi xin mã OTP và yêu cầu gặp mặt."
+  },
+  {
+    "id": 513,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 514,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 515,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 516,
+    "category": "Giả mạo/giả danh",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 517,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 518,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 519,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 520,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 521,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng quà bí mật nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 522,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 523,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 524,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 525,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 526,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 527,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 528,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 529,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ trên Một game online yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 530,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 531,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên Zalo nói sẽ tặng iPhone nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 532,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Facebook nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 533,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 534,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 535,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 536,
+    "category": "Giả mạo/giả danh",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 537,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 538,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 539,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 540,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 541,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ trên Instagram nói sẽ tặng quà bí mật nếu bạn cung cấp số điện thoại."
+  },
+  {
+    "id": 542,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản Nhóm học tập nhắn bạn 'rất xinh', rồi xin giờ tan học và yêu cầu gặp mặt."
+  },
+  {
+    "id": 543,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 544,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 545,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 546,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 547,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến công viên nói 'cần gặp gấp'."
+  },
+  {
+    "id": 548,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 549,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 550,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 551,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên Zalo nói sẽ tặng phiếu mua hàng nếu bạn cung cấp số điện thoại."
+  },
+  {
+    "id": 552,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ trên Một game online yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 553,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 554,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 555,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 556,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 557,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 558,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 559,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 560,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 561,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 562,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản Facebook nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 563,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán trà sữa."
+  },
+  {
+    "id": 564,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 565,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 566,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 567,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 568,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 569,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 570,
+    "category": "Giả mạo/giả danh",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 571,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ trên Messenger nói sẽ tặng voucher nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 572,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán trà sữa, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 573,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 574,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 575,
+    "category": "Đe dọa/tống tiền",
+    "text": "Người lạ trên Ứng dụng hẹn hò yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 576,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 577,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 578,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 579,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 580,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 581,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ trên Facebook nói sẽ tặng iPhone nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 582,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 583,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 584,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 585,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần nhà trọ, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 586,
+    "category": "Giả mạo/giả danh",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 587,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 588,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 589,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 590,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 591,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng xe đạp nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 592,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 593,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 594,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 595,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 596,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 597,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 598,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ trên TikTok yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 599,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 600,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 601,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Facebook nói sẽ tặng xe đạp nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 602,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 603,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán cà phê gần trường."
+  },
+  {
+    "id": 604,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra quán trà sữa để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 605,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 606,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 607,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến công viên nói 'cần gặp gấp'."
+  },
+  {
+    "id": 608,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 609,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 610,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 611,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán cà phê gần trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 612,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 613,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 614,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 615,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 616,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 617,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến công viên nói 'cần gặp gấp'."
+  },
+  {
+    "id": 618,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 619,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 620,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 621,
+    "category": "Đe dọa/tống tiền",
+    "text": "Người lạ trên Messenger yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 622,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 623,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán cà phê gần trường."
+  },
+  {
+    "id": 624,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 625,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 626,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 627,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 628,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 629,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 630,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 631,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên TikTok nói sẽ tặng quà bí mật nếu bạn cung cấp số điện thoại."
+  },
+  {
+    "id": 632,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 633,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 634,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 635,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 636,
+    "category": "Giả mạo/giả danh",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 637,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 638,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 639,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 640,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 641,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Instagram nói sẽ tặng voucher nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 642,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin giờ tan học và yêu cầu gặp mặt."
+  },
+  {
+    "id": 643,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 644,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ trên Nhóm học tập yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 645,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 646,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 647,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến công viên nói 'cần gặp gấp'."
+  },
+  {
+    "id": 648,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 649,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 650,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần nhà trọ, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 651,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng iPhone nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 652,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 653,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 654,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 655,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 656,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 657,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 658,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 659,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 660,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 661,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ trên Instagram nói sẽ tặng iPhone nếu bạn cung cấp số điện thoại."
+  },
+  {
+    "id": 662,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản Facebook nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 663,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 664,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 665,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 666,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 667,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ trên Nhóm học tập yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 668,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 669,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 670,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 671,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng iPhone nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 672,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 673,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 674,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 675,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 676,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán cà phê gần trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 677,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 678,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 679,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 680,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 681,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng xe đạp nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 682,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 683,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 684,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 685,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 686,
+    "category": "Giả mạo/giả danh",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 687,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 688,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 689,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 690,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ trên Messenger yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 691,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ trên Messenger nói sẽ tặng tiền mặt 2 triệu nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 692,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản Nhóm học tập nhắn bạn 'rất xinh', rồi xin địa chỉ nhà và yêu cầu gặp mặt."
+  },
+  {
+    "id": 693,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 694,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra cổng sau trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 695,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 696,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 697,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 698,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 699,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 700,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 701,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ trên TikTok nói sẽ tặng quà bí mật nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 702,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ nhắn 'anh đang đứng gần bến xe, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 703,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 704,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 705,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 706,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 707,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 708,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 709,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 710,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 711,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên Zalo nói sẽ tặng iPhone nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 712,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 713,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ trên Instagram yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 714,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 715,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán trà sữa, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 716,
+    "category": "Giả mạo/giả danh",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 717,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 718,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 719,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 720,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 721,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ trên Messenger nói sẽ tặng phiếu mua hàng nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 722,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản Facebook nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 723,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán cà phê gần trường."
+  },
+  {
+    "id": 724,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 725,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 726,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 727,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 728,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán trà sữa, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 729,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 730,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 731,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 732,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 733,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 734,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 735,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 736,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ trên Zalo yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 737,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 738,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 739,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 740,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 741,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 742,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản Nhóm học tập nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 743,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 744,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 745,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 746,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 747,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 748,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 749,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 750,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 751,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng voucher nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 752,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 753,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán trà sữa."
+  },
+  {
+    "id": 754,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 755,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 756,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 757,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 758,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 759,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ trên Messenger yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 760,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 761,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng học bổng nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 762,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 763,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 764,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 765,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 766,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 767,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ nhắn 'anh đang đứng gần bến xe, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 768,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 769,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 770,
+    "category": "Giả mạo/giả danh",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 771,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên Zalo nói sẽ tặng xe đạp nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 772,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 773,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 774,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó mời bạn ra cổng sau trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 775,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 776,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 777,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 778,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 779,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 780,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán cà phê gần trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 781,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ trên Instagram nói sẽ tặng xe đạp nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 782,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ trên Zalo yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 783,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán trà sữa."
+  },
+  {
+    "id": 784,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra cổng sau trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 785,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 786,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 787,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 788,
+    "category": "Rủ đi gặp mặt",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 789,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 790,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 791,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên Zalo nói sẽ tặng học bổng nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 792,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 793,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán trà sữa, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 794,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 795,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 796,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 797,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 798,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 799,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 800,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 801,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên TikTok nói sẽ tặng phiếu mua hàng nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 802,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản Facebook nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 803,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 804,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra cổng sau trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 805,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ trên Ứng dụng hẹn hò yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 806,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán cà phê gần trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 807,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 808,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 809,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 810,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 811,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng iPhone nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 812,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 813,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 814,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 815,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 816,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 817,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 818,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 819,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 820,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 821,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ trên Messenger nói sẽ tặng voucher nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 822,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin mã OTP và yêu cầu gặp mặt."
+  },
+  {
+    "id": 823,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán trà sữa."
+  },
+  {
+    "id": 824,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 825,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 826,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 827,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người quen online rủ bạn đến quán cà phê gần trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 828,
+    "category": "Đe dọa/tống tiền",
+    "text": "Người lạ trên Facebook yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 829,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 830,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 831,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ trên TikTok nói sẽ tặng xe đạp nếu bạn cung cấp mã OTP."
+  },
+  {
+    "id": 832,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán cà phê gần trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 833,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 834,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 835,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 836,
+    "category": "Giả mạo/giả danh",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 837,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 838,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 839,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 840,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 841,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng quà bí mật nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 842,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 843,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 844,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 845,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người lạ nhắn 'anh đang đứng gần nhà trọ, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 846,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 847,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 848,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 849,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 850,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 851,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ trên Zalo yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 852,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin mã OTP và yêu cầu gặp mặt."
+  },
+  {
+    "id": 853,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 854,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 855,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 856,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 857,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 858,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 859,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 860,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 861,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên Một game online nói sẽ tặng quà bí mật nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 862,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản Ứng dụng hẹn hò nhắn bạn 'rất xinh', rồi xin mã OTP và yêu cầu gặp mặt."
+  },
+  {
+    "id": 863,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 864,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó mời bạn ra quán trà sữa để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 865,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 866,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 867,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 868,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 869,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 870,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 871,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 872,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản Messenger nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 873,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở quán trà sữa."
+  },
+  {
+    "id": 874,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Người lạ trên Messenger yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 875,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 876,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 877,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 878,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 879,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 880,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 881,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ trên Facebook nói sẽ tặng phiếu mua hàng nếu bạn cung cấp số điện thoại."
+  },
+  {
+    "id": 882,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin số điện thoại và yêu cầu gặp mặt."
+  },
+  {
+    "id": 883,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 884,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 885,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 886,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 887,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 888,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 889,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 890,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 891,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng quà bí mật nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 892,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin địa chỉ nhà và yêu cầu gặp mặt."
+  },
+  {
+    "id": 893,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở công viên."
+  },
+  {
+    "id": 894,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra công viên để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 895,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 896,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 897,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ trên Instagram yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 898,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 899,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 900,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 901,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 902,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Tài khoản Instagram nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 903,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 904,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 905,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo giáo viên yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 906,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 907,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 908,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 909,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 910,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 911,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên Zalo nói sẽ tặng học bổng nếu bạn cung cấp số điện thoại."
+  },
+  {
+    "id": 912,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 913,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 914,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 915,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản giả mạo nhân viên bưu điện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 916,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 917,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến khu vui chơi nói 'cần gặp gấp'."
+  },
+  {
+    "id": 918,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 919,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 920,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ trên Zalo yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 921,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ trên Nhóm học tập nói sẽ tặng voucher nếu bạn cung cấp thông tin gia đình."
+  },
+  {
+    "id": 922,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 923,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán trà sữa, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 924,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra nhà trọ để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 925,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản giả mạo người tổ chức sự kiện yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 926,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 927,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 928,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 929,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 930,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 931,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ trên TikTok nói sẽ tặng phiếu mua hàng nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 932,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản Một game online nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 933,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 934,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 935,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 936,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một người lạ nhắn 'anh đang đứng gần cổng sau trường, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 937,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 938,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 939,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 940,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 941,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Facebook nói sẽ tặng học bổng nếu bạn cung cấp địa chỉ nhà."
+  },
+  {
+    "id": 942,
+    "category": "Đe dọa/tống tiền",
+    "text": "Tài khoản TikTok nhắn bạn 'rất xinh', rồi xin thông tin gia đình và yêu cầu gặp mặt."
+  },
+  {
+    "id": 943,
+    "category": "Đe dọa/tống tiền",
+    "text": "Người lạ trên TikTok yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 944,
+    "category": "Giả mạo/giả danh",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 945,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 946,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 947,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 948,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 949,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một người lạ nhắn 'anh đang đứng gần khu vui chơi, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 950,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 951,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng quà bí mật nếu bạn cung cấp ảnh CMND."
+  },
+  {
+    "id": 952,
+    "category": "Giả mạo/giả danh",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 953,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở cổng sau trường."
+  },
+  {
+    "id": 954,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Ai đó mời bạn ra quán cà phê gần trường để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 955,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 956,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 957,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Một người quen online rủ bạn đến nhà trọ nói 'cần gặp gấp'."
+  },
+  {
+    "id": 958,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 959,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 960,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 961,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ trên Ứng dụng hẹn hò nói sẽ tặng xe đạp nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 962,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ nhắn 'anh đang đứng gần quán trà sữa, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 963,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 964,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 965,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 966,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Người lạ trên Facebook yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 967,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người quen online rủ bạn đến quán cà phê gần trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 968,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 969,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 970,
+    "category": "Giả mạo/giả danh",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 971,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ trên TikTok nói sẽ tặng quà bí mật nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 972,
+    "category": "Rủ đi gặp mặt",
+    "text": "Tài khoản Messenger nhắn bạn 'rất xinh', rồi xin ảnh CMND và yêu cầu gặp mặt."
+  },
+  {
+    "id": 973,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở bến xe."
+  },
+  {
+    "id": 974,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra khu vui chơi để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 975,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ nhắn 'anh đang đứng gần công viên, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 976,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 977,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người quen online rủ bạn đến quán trà sữa nói 'cần gặp gấp'."
+  },
+  {
+    "id": 978,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 979,
+    "category": "Rủ đi gặp mặt",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 980,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 981,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ trên Facebook nói sẽ tặng iPhone nếu bạn cung cấp giờ tan học."
+  },
+  {
+    "id": 982,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Tài khoản Zalo nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 983,
+    "category": "Đe dọa/tống tiền",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở khu vui chơi."
+  },
+  {
+    "id": 984,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Ai đó mời bạn ra quán trà sữa để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 985,
+    "category": "Dụ dỗ bằng quà tặng/tiền bạc",
+    "text": "Tài khoản giả mạo nhân viên ngân hàng yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 986,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Tài khoản mạo danh bạn bè của bạn nhắn: 'Gửi giúp anh 1 khoản nhé, cho anh số tài khoản'."
+  },
+  {
+    "id": 987,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người quen online rủ bạn đến cổng sau trường nói 'cần gặp gấp'."
+  },
+  {
+    "id": 988,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Một người lạ nhắn 'anh đang đứng gần nhà trọ, em ra ngoài nói chuyện 5 phút nhé'."
+  },
+  {
+    "id": 989,
+    "category": "Gợi ý đến chỗ vắng/đi đường một mình",
+    "text": "Người lạ trên Zalo yêu cầu bạn chụp ảnh toàn thân để 'lựa size quần áo'."
+  },
+  {
+    "id": 990,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  },
+  {
+    "id": 991,
+    "category": "Giả mạo/giả danh",
+    "text": "Một người lạ trên Facebook nói sẽ tặng iPhone nếu bạn cung cấp video cá nhân."
+  },
+  {
+    "id": 992,
+    "category": "Lừa xác nhận/OTP/CMND",
+    "text": "Tài khoản Messenger nhắn bạn 'rất xinh', rồi xin video cá nhân và yêu cầu gặp mặt."
+  },
+  {
+    "id": 993,
+    "category": "Hẹn hò/quan hệ tình cảm",
+    "text": "Một người lạ hỏi bạn học lớp nào, tan học mấy giờ và ở nhà trọ."
+  },
+  {
+    "id": 994,
+    "category": "Mồi chài qua game/nhóm chat",
+    "text": "Ai đó mời bạn ra bến xe để nhận quà/nhận giải thưởng."
+  },
+  {
+    "id": 995,
+    "category": "Yêu cầu ảnh/clip riêng tư",
+    "text": "Tài khoản giả mạo bác sĩ yêu cầu bạn gửi ảnh/CMND để 'xác minh'."
+  },
+  {
+    "id": 996,
+    "category": "Rủ đi gặp mặt",
+    "text": "Một lời nhắn: 'Gửi OTP cho anh để nhận thưởng', rồi gọi điện năn nỉ."
+  },
+  {
+    "id": 997,
+    "category": "Làm quen lấy thông tin cá nhân",
+    "text": "Một người quen online rủ bạn đến bến xe nói 'cần gặp gấp'."
+  },
+  {
+    "id": 998,
+    "category": "Giả mạo/giả danh",
+    "text": "Người lạ đề nghị đổi ảnh riêng tư lấy tiền/đồ."
+  },
+  {
+    "id": 999,
+    "category": "Đe dọa/tống tiền",
+    "text": "Ai đó tự xưng là bạn của bố mẹ bạn và xin địa chỉ nhà để 'gửi đồ'."
+  },
+  {
+    "id": 1000,
+    "category": "Giả mạo/giả danh",
+    "text": "Một tài khoản xin số điện thoại mẹ bạn để liên hệ về 'quà'."
+  }
+];
+</script>
+</body>
+</html>
